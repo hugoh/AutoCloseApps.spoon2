@@ -1,8 +1,9 @@
 // @ts-check
 
+const { name } = require("./spoon.json");
 const DEFAULT_IDLE_SECONDS = 3600;
-const info = console.info.bind(console, "[AutoCloseApps]");
-const warn = console.warn.bind(console, "[AutoCloseApps]");
+const info = console.info.bind(console, `[${name}]`);
+const warn = console.warn.bind(console, `[${name}]`);
 
 /**
  * @typedef {object} AppConfig
@@ -74,8 +75,7 @@ const AutoCloseApps = {
    */
   monitor(apps) {
     for (const { bundleID } of apps) {
-      if (!bundleID)
-        throw new Error("AutoCloseApps: every app needs a bundleID");
+      if (!bundleID) throw new Error(`${name}: every app needs a bundleID`);
     }
     AutoCloseApps.apps = apps;
     for (const { bundleID } of apps) {
