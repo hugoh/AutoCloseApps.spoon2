@@ -1,9 +1,8 @@
 // @ts-check
 
-const { createLog } = require("./lib/log.js");
-
 const DEFAULT_IDLE_SECONDS = 3600;
-const log = createLog("AutoCloseApps");
+const info = console.info.bind(console, "[AutoCloseApps]");
+const warn = console.warn.bind(console, "[AutoCloseApps]");
 
 /**
  * @typedef {object} AppConfig
@@ -39,21 +38,21 @@ function checkApp({
   )
     return;
   if (excludeFromIdleClose || app.isActive || app.allWindows.length > 0) return;
-  log.info(`Quitting ${bundleID}`);
+  info(`Quitting ${bundleID}`);
   app.kill();
 }
 
 function checkForIdleApps() {
   // Without it every app looks windowless, and would be quit.
   if (!hs.permissions.checkAccessibility()) {
-    log.warn("Accessibility permission is missing; not quitting anything");
+    warn("Accessibility permission is missing; not quitting anything");
     return;
   }
   for (const config of AutoCloseApps.apps) {
     try {
       checkApp(config);
     } catch (error) {
-      log.warn(`Checking ${config.bundleID} failed: ${error}`);
+      warn(`Checking ${config.bundleID} failed: ${error}`);
     }
   }
 }
@@ -68,7 +67,6 @@ const AutoCloseApps = {
   quitCheckInterval: 600,
   /** @type {AppConfig[]} set with `monitor()` */
   apps: [],
-  log,
 
   /**
    * Sets the applications to quit once idle.

@@ -166,3 +166,25 @@ test("one app's error does not stop the others being checked", async (t) => {
   await ctl.advance(600);
   assert.deepEqual(ctl.killed, [SAFARI]);
 });
+
+test("logs each quit and warning under the spoon's name", async (t) => {
+  const { ctl, spoon } = setup(t);
+  const info = t.mock.fn();
+  const warn = t.mock.fn();
+  t.mock.method(console, "info", info);
+  t.mock.method(console, "warn", warn);
+  // loadSpoon() again so the spoon sees these console methods
+  const logging = loadSpoon(path.join(__dirname, ".."), globalThis.hs);
+  t.after(() => logging.stop());
+  ctl.addApp({ bundleID: SAFARI });
+  logging.monitor([{ bundleID: SAFARI, idleTime: 1 }]).start();
+  await ctl.advance(600);
+  ctl.accessibility = false;
+  await ctl.advance(600);
+  const lines = (fn) => fn.mock.calls.map((call) => call.arguments.join(" "));
+  assert.deepEqual(lines(info), [`[AutoCloseApps] Quitting ${SAFARI}`]);
+  assert.deepEqual(lines(warn), [
+    "[AutoCloseApps] Accessibility permission is missing; not quitting anything",
+  ]);
+  assert.notEqual(logging, spoon);
+});
