@@ -1,0 +1,7 @@
+{
+  "name": "AutoCloseApps",
+  "author": "Hugo Haas",
+  "version": "0.0.0",
+  "description": "Quits applications that have been idle with no open windows",
+  "minimumHSVersion": "1.0.0-beta.4"
+}

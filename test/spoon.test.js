@@ -1,0 +1,168 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { createHs, loadSpoon } = require("hs2-mock");
+
+const SAFARI = "com.apple.Safari";
+const SLACK = "com.tinyspeck.slackmacgap";
+
+function setup(t) {
+  for (const method of ["info", "warn", "debug", "error"])
+    t.mock.method(console, method, () => {});
+  const { hs, ctl } = createHs();
+  const spoon = loadSpoon(path.join(__dirname, ".."), hs);
+  t.after(() => spoon.stop());
+  return { hs, ctl, spoon };
+}
+
+test("exports no spoon.json metadata of its own and checks every 600 s", (t) => {
+  const { spoon } = setup(t);
+  assert.equal(spoon.name, "AutoCloseApps");
+  assert.equal(spoon.quitCheckInterval, 600);
+});
+
+test("monitor, start and stop return the spoon", (t) => {
+  const { spoon } = setup(t);
+  assert.equal(spoon.monitor([]), spoon);
+  assert.equal(spoon.start(), spoon);
+  assert.equal(spoon.stop(), spoon);
+});
+
+test("monitor() rejects an entry without a bundleID", (t) => {
+  const { spoon } = setup(t);
+  assert.throws(
+    () => spoon.monitor([{ name: "Safari", idleTime: 1 }]),
+    /bundleID/,
+  );
+});
+
+const cases = [
+  { title: "quits an idle app with no windows", kills: true },
+  { title: "spares the frontmost app", front: true, kills: false },
+  {
+    title: "spares an app marked excludeFromIdleClose",
+    entry: { excludeFromIdleClose: true },
+    kills: false,
+  },
+  { title: "spares an app with windows", windows: [{}], kills: false },
+  {
+    title: "spares an app within its idle time",
+    entry: { idleTime: 7200 },
+    kills: false,
+  },
+  {
+    title: "defaults idleTime to an hour: not yet",
+    entry: { idleTime: undefined },
+    after: 3000,
+    kills: false,
+  },
+  {
+    title: "defaults idleTime to an hour: due",
+    entry: { idleTime: undefined },
+    after: 3600,
+    kills: true,
+  },
+  {
+    title: "quits nothing without Accessibility permission",
+    accessibility: false,
+    kills: false,
+  },
+];
+
+for (const {
+  title,
+  entry,
+  front,
+  windows,
+  accessibility = true,
+  after = 600,
+  kills,
+} of cases) {
+  test(title, async (t) => {
+    const { ctl, spoon } = setup(t);
+    ctl.addApp({ bundleID: SAFARI, allWindows: windows });
+    ctl.accessibility = accessibility;
+    spoon.monitor([{ bundleID: SAFARI, idleTime: 60, ...entry }]).start();
+    if (front) ctl.activate(SAFARI);
+    await ctl.advance(after);
+    assert.deepEqual(ctl.killed, kills ? [SAFARI] : []);
+  });
+}
+
+test("an app that is not running is ignored", async (t) => {
+  const { ctl, spoon } = setup(t);
+  spoon.monitor([{ bundleID: SAFARI, idleTime: 60 }]).start();
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, []);
+});
+
+test("activating an app restarts its idle time", async (t) => {
+  const { ctl, spoon } = setup(t);
+  ctl.addApp({ bundleID: SAFARI });
+  spoon.monitor([{ bundleID: SAFARI, idleTime: 900 }]).start();
+  await ctl.advance(500);
+  ctl.activate(SAFARI);
+  ctl.activate(SLACK);
+  await ctl.advance(700);
+  assert.deepEqual(ctl.killed, [], "idle for 700 s only");
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, [SAFARI]);
+});
+
+test("monitor() after start() picks up new apps without resetting known ones", async (t) => {
+  const { ctl, spoon } = setup(t);
+  ctl.addApp({ bundleID: SAFARI });
+  ctl.addApp({ bundleID: SLACK });
+  spoon.monitor([{ bundleID: SAFARI, idleTime: 900 }]).start();
+  await ctl.advance(600);
+  spoon.monitor([
+    { bundleID: SAFARI, idleTime: 900 },
+    { bundleID: SLACK, idleTime: 900 },
+  ]);
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, [SAFARI]);
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, [SAFARI, SLACK]);
+});
+
+test("start() twice leaves one timer and one listener", async (t) => {
+  const { hs, ctl, spoon } = setup(t);
+  const on = t.mock.method(hs.application, "on");
+  const off = t.mock.method(hs.application, "off");
+  const checks = t.mock.method(hs.permissions, "checkAccessibility");
+  spoon.start().start();
+  await ctl.advance(600);
+  assert.equal(on.mock.callCount() - off.mock.callCount(), 1);
+  assert.equal(checks.mock.callCount(), 1);
+});
+
+test("stop() ends the checks, and a later start() begins fresh", async (t) => {
+  const { ctl, spoon } = setup(t);
+  ctl.addApp({ bundleID: SAFARI });
+  spoon.monitor([{ bundleID: SAFARI, idleTime: 900 }]).start();
+  await ctl.advance(600);
+  spoon.stop();
+  await ctl.advance(3600);
+  assert.deepEqual(ctl.killed, []);
+  spoon.start();
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, [], "idle time restarts at start()");
+});
+
+test("one app's error does not stop the others being checked", async (t) => {
+  const { hs, ctl, spoon } = setup(t);
+  ctl.addApp({ bundleID: SAFARI });
+  const find = hs.application.matchingBundleID;
+  hs.application.matchingBundleID = (id) => {
+    if (id === SLACK) throw new Error("boom");
+    return find(id);
+  };
+  spoon
+    .monitor([
+      { bundleID: SLACK, idleTime: 1 },
+      { bundleID: SAFARI, idleTime: 1 },
+    ])
+    .start();
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, [SAFARI]);
+});
