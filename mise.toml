@@ -13,11 +13,12 @@ tombi = "1.11.3"
 node = "26.13.1"
 
 [tasks.test]
-description = "Type-check and run the tests"
+description = "Type-check, build the docs and run the tests"
 run = """
 set -eu
 npm ci --silent
 npx --no tsc
+npx --no hs2-spoon docs
 node --test
 """
 
