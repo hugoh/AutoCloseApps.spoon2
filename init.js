@@ -17,11 +17,23 @@ const lastActive = new Map();
 /** @type {HSTimer | null} */
 let timer = null;
 
+/** @type {string | null} the app in front */
+let front = null;
+
+/** Stamps an app as in use now, if it is monitored. @param {string | null | undefined} bundleID */
+function touch(bundleID) {
+  if (bundleID && lastActive.has(bundleID)) {
+    lastActive.set(bundleID, hs.timer.secondsSinceEpoch());
+  }
+}
+
+// An app is in use for as long as it is in front, so it is stamped when it is
+// left as well as when it is entered.
 /** @param {HSApplication | null} app */
 function onActivate(app) {
-  if (app?.bundleID && lastActive.has(app.bundleID)) {
-    lastActive.set(app.bundleID, hs.timer.secondsSinceEpoch());
-  }
+  touch(front);
+  front = app?.bundleID ?? null;
+  touch(front);
 }
 
 /** @param {AppConfig} config */
@@ -90,6 +102,7 @@ const AutoCloseApps = {
     AutoCloseApps.stop();
     for (const { bundleID } of AutoCloseApps.apps)
       lastActive.set(bundleID, hs.timer.secondsSinceEpoch());
+    front = hs.application.frontmost()?.bundleID ?? null;
     hs.application.on("didActivate", onActivate);
     timer = hs.timer.doEvery(AutoCloseApps.quitCheckInterval, checkForIdleApps);
     return AutoCloseApps;
@@ -103,6 +116,7 @@ const AutoCloseApps = {
       hs.application.off("didActivate", onActivate);
     }
     lastActive.clear();
+    front = null;
     return AutoCloseApps;
   },
 };
