@@ -109,6 +109,32 @@ test("activating an app restarts its idle time", async (t) => {
   assert.deepEqual(ctl.killed, [SAFARI]);
 });
 
+test("an app is idle from when it was left, not from when it was activated", async (t) => {
+  const { ctl, spoon } = setup(t);
+  ctl.addApp({ bundleID: SAFARI });
+  spoon.monitor([{ bundleID: SAFARI, idleTime: 3600 }]).start();
+  ctl.activate(SAFARI);
+  await ctl.advance(7200);
+  ctl.activate(SLACK);
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, [], "left 600 s ago");
+  await ctl.advance(2400);
+  assert.deepEqual(ctl.killed, [], "left 3000 s ago");
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, [SAFARI], "left 3600 s ago");
+});
+
+test("an app in front when start() is called counts as in use until left", async (t) => {
+  const { ctl, spoon } = setup(t);
+  ctl.addApp({ bundleID: SAFARI });
+  ctl.activate(SAFARI);
+  spoon.monitor([{ bundleID: SAFARI, idleTime: 1800 }]).start();
+  await ctl.advance(3600);
+  ctl.activate(SLACK);
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, [], "left 600 s ago");
+});
+
 test("monitor() after start() picks up new apps without resetting known ones", async (t) => {
   const { ctl, spoon } = setup(t);
   ctl.addApp({ bundleID: SAFARI });
