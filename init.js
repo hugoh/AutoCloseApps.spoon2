@@ -1,9 +1,9 @@
 // @ts-check
 
 const { name } = require("./spoon.json");
+const { createLog } = require("./lib/vendor/hs2-kit.js");
 const DEFAULT_IDLE_SECONDS = 3600;
-const info = console.info.bind(console, `[${name}]`);
-const warn = console.warn.bind(console, `[${name}]`);
+const { info, warn } = createLog(name);
 
 /**
  * @typedef {object} AppConfig
