@@ -214,3 +214,29 @@ test("logs each quit and warning under the spoon's name", async (t) => {
   ]);
   assert.notEqual(logging, spoon);
 });
+
+test("a failing permission check does not end the checks", async (t) => {
+  const { hs, ctl, spoon } = setup(t);
+  ctl.addApp({ bundleID: SAFARI });
+  const check = hs.permissions.checkAccessibility;
+  let first = true;
+  hs.permissions.checkAccessibility = () => {
+    if (first) {
+      first = false;
+      throw new Error("boom");
+    }
+    return check();
+  };
+  spoon.monitor([{ bundleID: SAFARI, idleTime: 1 }]).start();
+  await ctl.advance(1200);
+  assert.deepEqual(ctl.killed, [SAFARI]);
+});
+
+for (const bad of [0, -1, Number.NaN, "600"]) {
+  test(`quitCheckInterval ${JSON.stringify(String(bad))} is rejected by start()`, (t) => {
+    const { ctl, spoon } = setup(t);
+    spoon.quitCheckInterval = bad;
+    assert.throws(() => spoon.start(), /quitCheckInterval/);
+    assert.equal(ctl.killed.length, 0);
+  });
+}
