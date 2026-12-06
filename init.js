@@ -1,7 +1,7 @@
 // @ts-check
 
 const { name } = require("./spoon.json");
-const { createLog } = require("./lib/vendor/hs2-kit.js");
+const { createLog, every } = require("./lib/vendor/hs2-kit.js");
 const DEFAULT_IDLE_SECONDS = 3600;
 const { info, warn } = createLog(name);
 
@@ -99,12 +99,19 @@ const AutoCloseApps = {
 
   /** Starts watching for activations and checking for idle apps. */
   start() {
+    const interval = AutoCloseApps.quitCheckInterval;
+    if (!Number.isFinite(interval) || interval <= 0)
+      throw new Error(
+        `${name}: quitCheckInterval must be a positive number, not ${interval}`,
+      );
     AutoCloseApps.stop();
     for (const { bundleID } of AutoCloseApps.apps)
       lastActive.set(bundleID, hs.timer.secondsSinceEpoch());
     front = hs.application.frontmost()?.bundleID ?? null;
     hs.application.on("didActivate", onActivate);
-    timer = hs.timer.doEvery(AutoCloseApps.quitCheckInterval, checkForIdleApps);
+    timer = every(interval, checkForIdleApps, (error) =>
+      warn(`Idle check failed: ${error}`),
+    );
     return AutoCloseApps;
   },
 
