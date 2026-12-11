@@ -3,6 +3,7 @@
 const { name } = require("./spoon.json");
 const { createLog, every } = require("./lib/vendor/hs2-kit.js");
 const DEFAULT_IDLE_SECONDS = 3600;
+const PLAYING_AUDIO_ASSERTION = "Playing audio";
 const { info, warn } = createLog(name);
 
 /**
@@ -10,6 +11,7 @@ const { info, warn } = createLog(name);
  * @property {string} bundleID the app's bundle identifier
  * @property {number} [idleTime] seconds without activation before it may be quit (default: 3600)
  * @property {boolean} [excludeFromIdleClose] never quit it, e.g. for background uploads or recording
+ * @property {boolean} [quitWhenNotPlaying] for a music player: it is idle while it plays no audio, whether or not it has windows
  */
 
 /** @type {Map<string, number>} when each app was last activated, by bundle ID */
@@ -36,13 +38,31 @@ function onActivate(app) {
   touch(front);
 }
 
-/** @param {AppConfig} config */
-function checkApp({
-  bundleID,
-  idleTime = DEFAULT_IDLE_SECONDS,
-  excludeFromIdleClose,
-}) {
+/** The apps that hold a "Playing audio" assertion, which Chromium and Electron apps do while they play. @returns {Set<number>} their process IDs */
+function pidsPlayingAudio() {
+  return new Set(
+    hs.power
+      .currentAssertions()
+      .filter(({ name }) => name === PLAYING_AUDIO_ASSERTION)
+      .map(({ pid }) => pid),
+  );
+}
+
+/**
+ * @param {AppConfig} config
+ * @param {Set<number>} playing
+ */
+function checkApp(
+  {
+    bundleID,
+    idleTime = DEFAULT_IDLE_SECONDS,
+    excludeFromIdleClose,
+    quitWhenNotPlaying,
+  },
+  playing,
+) {
   const app = hs.application.matchingBundleID(bundleID);
+  if (app && quitWhenNotPlaying && playing.has(app.pid)) touch(bundleID);
   const since = lastActive.get(bundleID);
   if (
     !app ||
@@ -50,7 +70,8 @@ function checkApp({
     hs.timer.secondsSinceEpoch() - since < idleTime
   )
     return;
-  if (excludeFromIdleClose || app.isActive || app.allWindows.length > 0) return;
+  if (excludeFromIdleClose || app.isActive) return;
+  if (!quitWhenNotPlaying && app.allWindows.length > 0) return;
   info(`Quitting ${bundleID}`);
   app.kill();
 }
@@ -61,9 +82,12 @@ function checkForIdleApps() {
     warn("Accessibility permission is missing; not quitting anything");
     return;
   }
+  const playing = AutoCloseApps.apps.some((app) => app.quitWhenNotPlaying)
+    ? pidsPlayingAudio()
+    : new Set();
   for (const config of AutoCloseApps.apps) {
     try {
-      checkApp(config);
+      checkApp(config, playing);
     } catch (error) {
       warn(`Checking ${config.bundleID} failed: ${error}`);
     }

@@ -240,3 +240,59 @@ for (const bad of [0, -1, Number.NaN, "600"]) {
     assert.equal(ctl.killed.length, 0);
   });
 }
+
+const CIDER = "sh.cider.genten.mac";
+const CIDER_PID = 321;
+const CIDER_PLAYING = { pid: CIDER_PID, name: "Playing audio" };
+const OTHER_APP_PLAYING = { pid: 999, name: "Playing audio" };
+
+function setupCider(t, { playing = true, ...entry } = {}) {
+  const { ctl, spoon } = setup(t);
+  ctl.addApp({ bundleID: CIDER, pid: CIDER_PID, allWindows: [{}] });
+  ctl.assertions = [
+    OTHER_APP_PLAYING,
+    { pid: CIDER_PID, name: "Electron" },
+    ...(playing ? [CIDER_PLAYING] : []),
+  ];
+  spoon
+    .monitor([
+      { bundleID: CIDER, idleTime: 3600, quitWhenNotPlaying: true, ...entry },
+    ])
+    .start();
+  return { ctl };
+}
+
+test("quitWhenNotPlaying quits a silent app even though it has windows", async (t) => {
+  const { ctl } = setupCider(t, { playing: false });
+  await ctl.advance(3600);
+  assert.deepEqual(ctl.killed, [CIDER]);
+});
+
+test("quitWhenNotPlaying spares an app that keeps playing audio", async (t) => {
+  const { ctl } = setupCider(t);
+  await ctl.advance(10800);
+  assert.deepEqual(ctl.killed, []);
+});
+
+test("quitWhenNotPlaying counts the idle time from when the audio stopped", async (t) => {
+  const { ctl } = setupCider(t);
+  await ctl.advance(1800);
+  ctl.assertions = ctl.assertions.filter((a) => a !== CIDER_PLAYING);
+  await ctl.advance(3000);
+  assert.deepEqual(ctl.killed, [], "silent for 3000 s");
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, [CIDER], "silent for 3600 s");
+});
+
+test("quitWhenNotPlaying ignores audio played by another process", async (t) => {
+  const { ctl } = setupCider(t, { playing: false });
+  await ctl.advance(3600);
+  assert.deepEqual(ctl.killed, [CIDER]);
+});
+
+test("quitWhenNotPlaying still spares the frontmost app", async (t) => {
+  const { ctl } = setupCider(t, { playing: false });
+  ctl.activate(CIDER);
+  await ctl.advance(7200);
+  assert.deepEqual(ctl.killed, []);
+});
