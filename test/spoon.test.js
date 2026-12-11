@@ -240,3 +240,73 @@ for (const bad of [0, -1, Number.NaN, "600"]) {
     assert.equal(ctl.killed.length, 0);
   });
 }
+
+const CIDER = "sh.cider.genten.mac";
+const CIDER_PID = 321;
+
+function setupCider(t, { windows = [{}], playing = () => true, ...entry } = {}) {
+  const { hs, ctl, spoon } = setup(t);
+  ctl.addApp({ bundleID: CIDER, allWindows: windows });
+  const find = hs.application.matchingBundleID;
+  hs.application.matchingBundleID = (id) => {
+    const app = find(id);
+    return (
+      app &&
+      new Proxy(app, {
+        get: (target, key) =>
+          key === "pid" ? CIDER_PID : Reflect.get(target, key),
+      })
+    );
+  };
+  hs.power.currentAssertions = () =>
+    playing()
+      ? [
+          { pid: 999, name: "Playing audio" },
+          { pid: CIDER_PID, name: "Electron" },
+          { pid: CIDER_PID, name: "Playing audio" },
+        ]
+      : [{ pid: CIDER_PID, name: "Electron" }];
+  spoon
+    .monitor([
+      { bundleID: CIDER, idleTime: 3600, quitWhenNotPlaying: true, ...entry },
+    ])
+    .start();
+  return { hs, ctl, spoon };
+}
+
+test("quitWhenNotPlaying quits a silent app even though it has windows", async (t) => {
+  const { ctl } = setupCider(t, { playing: () => false });
+  await ctl.advance(3600);
+  assert.deepEqual(ctl.killed, [CIDER]);
+});
+
+test("quitWhenNotPlaying spares an app that keeps playing audio", async (t) => {
+  const { ctl } = setupCider(t);
+  await ctl.advance(10800);
+  assert.deepEqual(ctl.killed, []);
+});
+
+test("quitWhenNotPlaying counts the idle time from when the audio stopped", async (t) => {
+  let silent = false;
+  const { ctl } = setupCider(t, { playing: () => !silent });
+  await ctl.advance(1800);
+  silent = true;
+  await ctl.advance(3000);
+  assert.deepEqual(ctl.killed, [], "silent for 3000 s");
+  await ctl.advance(600);
+  assert.deepEqual(ctl.killed, [CIDER], "silent for 3600 s");
+});
+
+test("quitWhenNotPlaying ignores audio played by another process", async (t) => {
+  const { hs, ctl } = setupCider(t, { playing: () => false });
+  hs.power.currentAssertions = () => [{ pid: 999, name: "Playing audio" }];
+  await ctl.advance(3600);
+  assert.deepEqual(ctl.killed, [CIDER]);
+});
+
+test("quitWhenNotPlaying still spares the frontmost app", async (t) => {
+  const { ctl } = setupCider(t, { playing: () => false });
+  ctl.activate(CIDER);
+  await ctl.advance(7200);
+  assert.deepEqual(ctl.killed, []);
+});

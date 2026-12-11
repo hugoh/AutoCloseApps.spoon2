@@ -20,6 +20,7 @@ autoClose
     { bundleID: "com.apple.Preview", idleTime: 1800 },
     { bundleID: "com.apple.Terminal" }, // idleTime defaults to 3600
     { bundleID: "com.example.backup", excludeFromIdleClose: true },
+    { bundleID: "sh.cider.genten.mac", quitWhenNotPlaying: true }, // a music player
   ])
   .start();
 ```
@@ -29,6 +30,14 @@ nothing is quit.
 
 An app with no windows may still be uploading, syncing or recording. Set `excludeFromIdleClose` for such
 apps, or leave them out.
+
+### Music players
+
+An app with `quitWhenNotPlaying` is quit once it has played no audio for its `idleTime`, even if it has
+windows open. Playing is read from the app's "Playing audio" power assertion, which Electron and Chromium
+apps such as Cider hold while they play, so an app that does not hold one (e.g. Music.app) is always
+considered silent. Playing is sampled every `quitCheckInterval`, so very short plays can be missed. An app
+in front is never quit.
 
 ## Develop
 
