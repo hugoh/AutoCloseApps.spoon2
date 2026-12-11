@@ -4,7 +4,9 @@ const { name } = require("./spoon.json");
 const { createLog, every } = require("./lib/vendor/hs2-kit.js");
 const DEFAULT_IDLE_SECONDS = 3600;
 const PLAYING_AUDIO_ASSERTION = "Playing audio";
-const { info, warn } = createLog(name);
+const { debug, info, warn } = createLog(name, {
+  debug: () => AutoCloseApps.verbose,
+});
 
 /**
  * @typedef {object} AppConfig
@@ -40,12 +42,17 @@ function onActivate(app) {
 
 /** The apps that hold a "Playing audio" assertion, which Chromium and Electron apps do while they play. @returns {Set<number>} their process IDs */
 function pidsPlayingAudio() {
-  return new Set(
-    hs.power
-      .currentAssertions()
-      .filter(({ name }) => name === PLAYING_AUDIO_ASSERTION)
-      .map(({ pid }) => pid),
+  const assertions = hs.power.currentAssertions();
+  debug(
+    `Power assertions: ${assertions.map(({ name, pid }) => `${name} (${pid})`).join(", ") || "none"}`,
   );
+  const pids = assertions
+    .filter(({ name }) => name === PLAYING_AUDIO_ASSERTION)
+    .map(({ pid }) => pid);
+  debug(
+    `${PLAYING_AUDIO_ASSERTION} held by pids: ${pids.join(", ") || "none"}`,
+  );
+  return new Set(pids);
 }
 
 /**
@@ -62,16 +69,35 @@ function checkApp(
   playing,
 ) {
   const app = hs.application.matchingBundleID(bundleID);
-  if (app && quitWhenNotPlaying && playing.has(app.pid)) touch(bundleID);
-  const since = lastActive.get(bundleID);
-  if (
-    !app ||
-    since === undefined ||
-    hs.timer.secondsSinceEpoch() - since < idleTime
-  )
+  if (!app) {
+    debug(`${bundleID} is not running`);
     return;
-  if (excludeFromIdleClose || app.isActive) return;
-  if (!quitWhenNotPlaying && app.allWindows.length > 0) return;
+  }
+  const isPlaying = quitWhenNotPlaying && playing.has(app.pid);
+  if (isPlaying) touch(bundleID);
+  const since = lastActive.get(bundleID);
+  if (since === undefined) return;
+  const idle = hs.timer.secondsSinceEpoch() - since;
+  if (quitWhenNotPlaying) {
+    debug(
+      `${bundleID} (pid ${app.pid}) is ${isPlaying ? "" : "not "}playing audio; idle ${Math.round(idle)} s of ${idleTime} s`,
+    );
+  } else {
+    debug(`${bundleID} idle ${Math.round(idle)} s of ${idleTime} s`);
+  }
+  if (idle < idleTime) return;
+  if (excludeFromIdleClose) {
+    debug(`${bundleID} is excluded from idle close; sparing it`);
+    return;
+  }
+  if (app.isActive) {
+    debug(`${bundleID} is frontmost; sparing it`);
+    return;
+  }
+  if (!quitWhenNotPlaying && app.allWindows.length > 0) {
+    debug(`${bundleID} has windows; sparing it`);
+    return;
+  }
   info(`Quitting ${bundleID}`);
   app.kill();
 }
@@ -102,6 +128,8 @@ function checkForIdleApps() {
 const AutoCloseApps = {
   /** Seconds between idle checks, read by `start()`. */
   quitCheckInterval: 600,
+  /** Log why each app is spared or quit, and which processes play audio. */
+  verbose: false,
   /** @type {AppConfig[]} set with `monitor()` */
   apps: [],
 

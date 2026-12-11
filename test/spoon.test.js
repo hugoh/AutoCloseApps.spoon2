@@ -7,12 +7,15 @@ const SAFARI = "com.apple.Safari";
 const SLACK = "com.tinyspeck.slackmacgap";
 
 function setup(t) {
-  for (const method of ["info", "warn", "debug", "error"])
+  const debugged = [];
+  for (const method of ["info", "warn", "error"])
     t.mock.method(console, method, () => {});
+  t.mock.method(console, "debug", (text) => debugged.push(text));
   const { hs, ctl } = createHs();
   const spoon = loadSpoon(path.join(__dirname, ".."), hs);
+  spoon.verbose = true;
   t.after(() => spoon.stop());
-  return { hs, ctl, spoon };
+  return { hs, ctl, spoon, debugged };
 }
 
 test("exports no spoon.json metadata of its own and checks every 600 s", (t) => {
@@ -247,7 +250,7 @@ const CIDER_PLAYING = { pid: CIDER_PID, name: "Playing audio" };
 const OTHER_APP_PLAYING = { pid: 999, name: "Playing audio" };
 
 function setupCider(t, { playing = true, ...entry } = {}) {
-  const { ctl, spoon } = setup(t);
+  const { ctl, spoon, debugged } = setup(t);
   ctl.addApp({ bundleID: CIDER, pid: CIDER_PID, allWindows: [{}] });
   ctl.assertions = [
     OTHER_APP_PLAYING,
@@ -259,7 +262,7 @@ function setupCider(t, { playing = true, ...entry } = {}) {
       { bundleID: CIDER, idleTime: 3600, quitWhenNotPlaying: true, ...entry },
     ])
     .start();
-  return { ctl };
+  return { ctl, debugged };
 }
 
 test("quitWhenNotPlaying quits a silent app even though it has windows", async (t) => {
@@ -295,4 +298,64 @@ test("quitWhenNotPlaying still spares the frontmost app", async (t) => {
   ctl.activate(CIDER);
   await ctl.advance(7200);
   assert.deepEqual(ctl.killed, []);
+});
+
+test("debug logs every power assertion and who is playing audio", async (t) => {
+  const { ctl, debugged } = setupCider(t);
+  await ctl.advance(600);
+  assert.ok(
+    debugged.includes(
+      "[AutoCloseApps] Power assertions: Playing audio (999), Electron (321), Playing audio (321)",
+    ),
+    debugged.join("\n"),
+  );
+  assert.ok(
+    debugged.includes("[AutoCloseApps] Playing audio held by pids: 999, 321"),
+    debugged.join("\n"),
+  );
+});
+
+test("debug logs why a music player is or is not in use", async (t) => {
+  const { ctl, debugged } = setupCider(t, { playing: false });
+  await ctl.advance(600);
+  assert.ok(
+    debugged.includes(
+      `[AutoCloseApps] ${CIDER} (pid ${CIDER_PID}) is not playing audio; idle 600 s of 3600 s`,
+    ),
+    debugged.join("\n"),
+  );
+  ctl.assertions = [CIDER_PLAYING];
+  await ctl.advance(600);
+  assert.ok(
+    debugged.includes(
+      `[AutoCloseApps] ${CIDER} (pid ${CIDER_PID}) is playing audio; idle 0 s of 3600 s`,
+    ),
+    debugged.join("\n"),
+  );
+});
+
+test("debug logs why an idle app is spared or not running", async (t) => {
+  const { ctl, spoon, debugged } = setup(t);
+  ctl.addApp({ bundleID: SAFARI, allWindows: [{}] });
+  spoon
+    .monitor([{ bundleID: SAFARI, idleTime: 1 }, { bundleID: SLACK }])
+    .start();
+  await ctl.advance(600);
+  assert.ok(
+    debugged.includes(`[AutoCloseApps] ${SAFARI} has windows; sparing it`),
+    debugged.join("\n"),
+  );
+  assert.ok(
+    debugged.includes(`[AutoCloseApps] ${SLACK} is not running`),
+    debugged.join("\n"),
+  );
+});
+
+test("logs nothing at debug level unless verbose", async (t) => {
+  const { ctl, spoon, debugged } = setup(t);
+  spoon.verbose = false;
+  ctl.addApp({ bundleID: SAFARI });
+  spoon.monitor([{ bundleID: SAFARI }]).start();
+  await ctl.advance(600);
+  assert.deepEqual(debugged, []);
 });
