@@ -15,6 +15,7 @@ Download `AutoCloseApps.spoon2.zip` from the
 ```js
 const autoClose = hs.spoons.load("AutoCloseApps");
 autoClose.quitCheckInterval = 600; // seconds, the default
+autoClose.verbose = true; // log why each app is spared or quit; off by default
 autoClose
   .monitor([
     { bundleID: "com.apple.Preview", idleTime: 1800 },
