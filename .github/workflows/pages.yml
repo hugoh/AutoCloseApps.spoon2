@@ -20,7 +20,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: hugoh/gh-workflows/setup@dd4f34cc761afa164ac5f8859b79cf62899d88f2 # v1.40.29
+      - uses: hugoh/gh-workflows/setup@b6de28b251bf293079c8ca2da5937070fd4e5dd7 # v1.44.0
       - name: Build site
         run: mise run pages-build
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
