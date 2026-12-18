@@ -55,6 +55,11 @@ function pidsPlayingAudio() {
   return new Set(pids);
 }
 
+/** `allWindows` can miss windows on other Spaces, but the main and focused windows are always listed. @param {HSApplication} app */
+function hasWindows(app) {
+  return app.allWindows.length > 0 || !!app.mainWindow || !!app.focusedWindow;
+}
+
 /**
  * @param {AppConfig} config
  * @param {Set<number>} playing
@@ -94,7 +99,7 @@ function checkApp(
     debug(`${bundleID} is frontmost; sparing it`);
     return;
   }
-  if (!quitWhenNotPlaying && app.allWindows.length > 0) {
+  if (!quitWhenNotPlaying && hasWindows(app)) {
     debug(`${bundleID} has windows; sparing it`);
     return;
   }
