@@ -359,3 +359,13 @@ test("logs nothing at debug level unless verbose", async (t) => {
   await ctl.advance(600);
   assert.deepEqual(debugged, []);
 });
+
+for (const key of ["mainWindow", "focusedWindow"]) {
+  test(`spares an app whose ${key} exists though allWindows is empty`, async (t) => {
+    const { ctl, spoon } = setup(t);
+    ctl.addApp({ bundleID: SAFARI, allWindows: [], [key]: {} });
+    spoon.monitor([{ bundleID: SAFARI, idleTime: 60 }]).start();
+    await ctl.advance(600);
+    assert.deepEqual(ctl.killed, []);
+  });
+}
