@@ -6,24 +6,47 @@ been idle with no open windows. The Hammerspoon 1 version is
 
 ## Install
 
-Download `AutoCloseApps.spoon2.zip` from the
-[latest release](https://github.com/hugoh/AutoCloseApps.spoon2/releases/latest), unzip it, and double-click
-`AutoCloseApps.spoon2`.
+Add this to your Hammerspoon 2 config:
+
+```js
+hs.spoons.use("AutoCloseApps", {
+  source:
+    "https://github.com/hugoh/AutoCloseApps.spoon2/releases/latest/download/AutoCloseApps.spoon2.zip",
+  start: true,
+});
+```
+
+The first time it runs, it downloads and installs the Spoon in the background, with a notification when it is ready.
+After that it loads the installed copy.
+
+- **Update**: run `hs.spoons.update("AutoCloseApps")` in the console, then reload your config.
+- **Pin a version**: use a [release](https://github.com/hugoh/AutoCloseApps.spoon2/releases)'s own zip URL as `source`, and
+  its SHA-256, shown on the release page, as `sha256`.
+- **Install by hand**: download `AutoCloseApps.spoon2.zip` from the
+  [latest release](https://github.com/hugoh/AutoCloseApps.spoon2/releases/latest), unzip it, and double-click
+  `AutoCloseApps.spoon2`. `source` is then not needed, but `hs.spoons.update()` can't update it.
+
+Use the release zip, not `source: "hugoh/AutoCloseApps.spoon2"`: the repository is not a ready-to-run Spoon.
 
 ## Configure
 
+The examples below leave out `source`: add their options to the `hs.spoons.use()` call above rather than calling it twice.
+
 ```js
-const autoClose = hs.spoons.load("AutoCloseApps");
-autoClose.quitCheckInterval = 600; // seconds, the default
-autoClose.verbose = true; // log why each app is spared or quit; off by default
-autoClose
-  .monitor([
-    { bundleID: "com.apple.Preview", idleTime: 1800 },
-    { bundleID: "com.apple.Terminal" }, // idleTime defaults to 3600
-    { bundleID: "com.example.backup", excludeFromIdleClose: true },
-    { bundleID: "sh.cider.genten.mac", quitWhenNotPlaying: true }, // a music player
-  ])
-  .start();
+hs.spoons.use("AutoCloseApps", {
+  config: {
+    quitCheckInterval: 600, // seconds, the default
+    verbose: true, // log why each app is spared or quit; off by default
+  },
+  fn: (autoClose) =>
+    autoClose.monitor([
+      { bundleID: "com.apple.Preview", idleTime: 1800 },
+      { bundleID: "com.apple.Terminal" }, // idleTime defaults to 3600
+      { bundleID: "com.example.backup", excludeFromIdleClose: true },
+      { bundleID: "sh.cider.genten.mac", quitWhenNotPlaying: true }, // a music player
+    ]),
+  start: true,
+});
 ```
 
 Apps are named by bundle ID. Hammerspoon 2 needs Accessibility permission to see their windows; without it,
