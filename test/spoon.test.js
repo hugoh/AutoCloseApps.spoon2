@@ -154,14 +154,14 @@ test("monitor() after start() picks up new apps without resetting known ones", a
   assert.deepEqual(ctl.killed, [SAFARI, SLACK]);
 });
 
-test("start() twice leaves one timer and one listener", async (t) => {
+test("start() twice leaves one timer and one listener per event", async (t) => {
   const { hs, ctl, spoon } = setup(t);
   const on = t.mock.method(hs.application, "on");
   const off = t.mock.method(hs.application, "off");
   const checks = t.mock.method(hs.permissions, "checkAccessibility");
   spoon.start().start();
   await ctl.advance(600);
-  assert.equal(on.mock.callCount() - off.mock.callCount(), 1);
+  assert.equal(on.mock.callCount() - off.mock.callCount(), 2);
   assert.equal(checks.mock.callCount(), 1);
 });
 
@@ -369,3 +369,14 @@ for (const key of ["mainWindow", "focusedWindow"]) {
     assert.deepEqual(ctl.killed, []);
   });
 }
+
+test("an app launched in the background is idle from its launch", async (t) => {
+  const { ctl, spoon } = setup(t);
+  spoon.monitor([{ bundleID: SAFARI, idleTime: 3600 }]).start();
+  await ctl.advance(7100);
+  ctl.launch({ bundleID: SAFARI });
+  await ctl.advance(3500);
+  assert.deepEqual(ctl.killed, []);
+  await ctl.advance(700);
+  assert.deepEqual(ctl.killed, [SAFARI]);
+});

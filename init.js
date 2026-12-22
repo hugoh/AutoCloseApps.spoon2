@@ -11,7 +11,7 @@ const { debug, info, warn } = createLog(name, {
 /**
  * @typedef {object} AppConfig
  * @property {string} bundleID the app's bundle identifier
- * @property {number} [idleTime] seconds without activation before it may be quit (default: 3600)
+ * @property {number} [idleTime] seconds since it was launched or last in front before it may be quit (default: 3600)
  * @property {boolean} [excludeFromIdleClose] never quit it, e.g. for background uploads or recording
  * @property {boolean} [quitWhenNotPlaying] for a music player: it is idle while it plays no audio, whether or not it has windows
  */
@@ -38,6 +38,11 @@ function onActivate(app) {
   touch(front);
   front = app?.bundleID ?? null;
   touch(front);
+}
+
+/** An app launched in the background is never activated: its idle time starts here. @param {HSApplication | null} app */
+function onLaunch(app) {
+  touch(app?.bundleID);
 }
 
 /** The apps that hold a "Playing audio" assertion, which Chromium and Electron apps do while they play. @returns {Set<number>} their process IDs */
@@ -127,7 +132,8 @@ function checkForIdleApps() {
 
 /**
  * Quits applications that have been idle with no open windows. An app is quit only
- * when it is not frontmost, has no windows, and has not been activated for its idle time.
+ * when it is not frontmost, has no windows, and has not been launched or
+ * activated for its idle time.
  * @namespace AutoCloseApps
  */
 const AutoCloseApps = {
@@ -166,6 +172,7 @@ const AutoCloseApps = {
       lastActive.set(bundleID, hs.timer.secondsSinceEpoch());
     front = hs.application.frontmost()?.bundleID ?? null;
     hs.application.on("didActivate", onActivate);
+    hs.application.on("didLaunch", onLaunch);
     timer = every(interval, checkForIdleApps, (error) =>
       warn(`Idle check failed: ${error}`),
     );
@@ -178,6 +185,7 @@ const AutoCloseApps = {
       timer.stop();
       timer = null;
       hs.application.off("didActivate", onActivate);
+      hs.application.off("didLaunch", onLaunch);
     }
     lastActive.clear();
     front = null;
